@@ -6,6 +6,8 @@ const {
   entersState,
   joinVoiceChannel,
 } = require('@discordjs/voice');
+const { EmbedBuilder } = require('discord.js');
+const { sourceLabel, formatDuration } = require('../utils/trackInfo');
 const { stream: ytdlpStream } = require('./sources/ytdlp');
 
 // yt-dlp reports failures (403, unavailable video, geo-block) by exiting non-zero
@@ -66,6 +68,8 @@ class GuildMusicManager {
     this.voiceChannel = null;
     this.textChannel = null;
     this._currentYtdlpProc = null;
+    this._nowPlayingMessage = null;
+    this._nowPlayingTask = Promise.resolve();
     this._setupPlayerEvents();
   }
 
@@ -74,6 +78,45 @@ class GuildMusicManager {
       try { this._currentYtdlpProc.kill('SIGKILL'); } catch (_) {}
       this._currentYtdlpProc = null;
     }
+  }
+
+  // Announcements run one at a time so quick skips can't leave orphaned messages behind.
+  // Never rejects: a chat failure must not affect playback.
+  _enqueueNowPlaying(task) {
+    this._nowPlayingTask = this._nowPlayingTask.then(task).catch((err) => {
+      console.error(`[Music:${this.guildId}] Error actualizando el anuncio:`, err);
+    });
+    return this._nowPlayingTask;
+  }
+
+  async _deleteNowPlayingMessage() {
+    const message = this._nowPlayingMessage;
+    this._nowPlayingMessage = null;
+    // It may already have been deleted by a moderator
+    if (message) await message.delete().catch(() => {});
+  }
+
+  _announceNowPlaying(track) {
+    return this._enqueueNowPlaying(async () => {
+      if (!this.textChannel || this.currentTrack !== track) return;
+      const details = [
+        sourceLabel(track.source),
+        track.quality,
+        formatDuration(track.duration),
+        this.queue.length > 0 ? `${this.queue.length} en cola` : null,
+      ].filter(Boolean).join(' • ');
+      const embed = new EmbedBuilder()
+        .setDescription(`🎶 **Ahora suena:** ${track.title}\n${details}`)
+        .setColor(0x1db954);
+
+      const message = await this.textChannel.send({ embeds: [embed] });
+      await this._deleteNowPlayingMessage();
+      this._nowPlayingMessage = message;
+    });
+  }
+
+  _clearNowPlaying() {
+    return this._enqueueNowPlaying(() => this._deleteNowPlayingMessage());
   }
 
   _setupPlayerEvents() {
@@ -116,6 +159,7 @@ class GuildMusicManager {
       ) {
         console.log(`[Music:${this.guildId}] Conexión perdida, limpiando estado`);
         this._killCurrentYtdlpProc();
+        this._clearNowPlaying();
         this.connection = null;
         this.voiceChannel = null;
         this.queue = [];
@@ -156,6 +200,7 @@ class GuildMusicManager {
   _playNext() {
     if (this.queue.length === 0) {
       console.log(`[Music:${this.guildId}] Cola vacía`);
+      this._clearNowPlaying();
       this._maybeDisconnect();
       return;
     }
@@ -171,6 +216,11 @@ class GuildMusicManager {
 
   async _buildAndPlay(track) {
     const resource = await this._buildResource(track);
+    // stop() or a disconnect happened while the stream was loading
+    if (this.currentTrack !== track) {
+      resource?.playStream?.destroy();
+      return;
+    }
     if (!resource) {
       console.error(`[Music:${this.guildId}] No se pudo reproducir, saltando: "${track.title}"`);
       this.textChannel
@@ -181,6 +231,7 @@ class GuildMusicManager {
       return;
     }
     this.player.play(resource);
+    this._announceNowPlaying(track);
   }
 
   async _buildResource(track) {
@@ -234,6 +285,7 @@ class GuildMusicManager {
   stop() {
     console.log(`[Music:${this.guildId}] Stop: limpiando cola (${this.queue.length} tracks) y desconectando`);
     this._killCurrentYtdlpProc();
+    this._clearNowPlaying();
     this.queue = [];
     this.currentTrack = null;
     this.player.stop(true);

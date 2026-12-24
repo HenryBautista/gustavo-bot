@@ -246,3 +246,80 @@ describe('GuildMusicManager — yt-dlp process cleanup', () => {
     expect(createAudioResource).not.toHaveBeenCalled();
   });
 });
+
+describe('GuildMusicManager — anuncio de canción', () => {
+  function setup() {
+    const manager = freshManager();
+    const sent = [];
+    manager.textChannel = {
+      send: jest.fn(async (payload) => {
+        const msg = { payload, delete: jest.fn().mockResolvedValue(undefined) };
+        sent.push(msg);
+        return msg;
+      }),
+    };
+    jest.spyOn(manager, '_buildResource').mockResolvedValue({ fake: 'resource' });
+    const play = async (t) => {
+      manager.currentTrack = t;
+      await manager._buildAndPlay(t);
+      await manager._nowPlayingTask;
+    };
+    return { manager, sent, play };
+  }
+  const text = (msg) => msg.payload.embeds[0].data.description;
+
+  test('anuncia cada canción y borra el anuncio anterior', async () => {
+    const { manager, sent, play } = setup();
+    manager.queue = [track()];
+    await play(track({ title: 'Uno', duration: 1024 }));
+    expect(text(sent[0])).toContain('Uno');
+    expect(text(sent[0])).toContain('17:04');
+    expect(text(sent[0])).toContain('1 en cola');
+    expect(sent[0].delete).not.toHaveBeenCalled();
+
+    await play(track({ title: 'Dos' }));
+    expect(text(sent[1])).toContain('Dos');
+    expect(sent[0].delete).toHaveBeenCalledTimes(1);
+    expect(sent[1].delete).not.toHaveBeenCalled();
+  });
+
+  test('stop() borra el último anuncio', async () => {
+    const { manager, sent, play } = setup();
+    await play(track());
+    manager.stop();
+    await manager._nowPlayingTask;
+    expect(sent[0].delete).toHaveBeenCalledTimes(1);
+  });
+
+  test('borra el último anuncio cuando se acaba la cola', async () => {
+    const { manager, sent, play } = setup();
+    await play(track());
+    manager._playNext.mockRestore();
+    manager.currentTrack = null;
+    manager._playNext();
+    await manager._nowPlayingTask;
+    expect(sent[0].delete).toHaveBeenCalledTimes(1);
+  });
+
+  test('no reproduce ni anuncia si se hizo stop mientras cargaba', async () => {
+    const { manager, sent } = setup();
+    const t = track();
+    manager.currentTrack = t;
+    const pending = manager._buildAndPlay(t);
+    manager.stop();
+    await pending;
+    await manager._nowPlayingTask;
+    expect(manager.player.play).not.toHaveBeenCalled();
+    expect(sent).toHaveLength(0);
+  });
+
+  test('un fallo al enviar no afecta la reproducción ni los anuncios siguientes', async () => {
+    const { manager, sent, play } = setup();
+    jest.spyOn(console, 'error').mockImplementationOnce(() => {});
+    manager.textChannel.send.mockRejectedValueOnce(new Error('Missing Permissions'));
+    await play(track());
+    expect(manager.player.play).toHaveBeenCalledTimes(1);
+    await play(track({ title: 'Siguiente' }));
+    expect(sent).toHaveLength(1);
+  });
+});

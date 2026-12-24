@@ -159,6 +159,52 @@ describe('g!play — integración con flags', () => {
     });
   });
 
+  describe('álbumes y límite', () => {
+    test('un álbum se encola entero aunque supere el límite de playlists', async () => {
+      mockResolver.resolve.mockResolvedValue({ name: 'Box Set', tracks: makeTracks(80), kind: 'album', unlimited: true });
+      getResolver.mockReturnValue(mockResolver);
+      const message = makeMessage();
+
+      await playCommand.execute(message, ['nav:al:box', 'set']);
+
+      expect(mockManager.addMany.mock.calls[0][0]).toHaveLength(80);
+      expect(message.reply).toHaveBeenCalledWith('▶️ Reproduciendo álbum: **Box Set** — 80 canciones');
+    });
+
+    test('una playlist sigue limitada a 50', async () => {
+      mockResolver.resolve.mockResolvedValue({ name: 'Larga', tracks: makeTracks(80) });
+      getResolver.mockReturnValue(mockResolver);
+      const message = makeMessage();
+
+      await playCommand.execute(message, ['nav:pl:larga']);
+
+      expect(mockManager.addMany.mock.calls[0][0]).toHaveLength(50);
+      expect(message.reply).toHaveBeenCalledWith(expect.stringContaining('mostrando 50 de 80'));
+    });
+  });
+
+  describe('respuesta de canción suelta', () => {
+    const { search } = require('../../src/music/sources/youtube');
+
+    test('no responde si empieza de inmediato (lo anuncia el manager)', async () => {
+      getResolver.mockReturnValue(null);
+      search.mockResolvedValue(makeTracks(1)[0]);
+      const message = makeMessage();
+      await playCommand.execute(message, ['algo']);
+      expect(mockManager.add).toHaveBeenCalled();
+      expect(message.reply).not.toHaveBeenCalled();
+    });
+
+    test('responde si queda en cola', async () => {
+      getResolver.mockReturnValue(null);
+      search.mockResolvedValue(makeTracks(1)[0]);
+      mockManager.add.mockResolvedValueOnce(false);
+      const message = makeMessage();
+      await playCommand.execute(message, ['algo']);
+      expect(message.reply).toHaveBeenCalledWith(expect.stringContaining('Añadido a la cola'));
+    });
+  });
+
   describe('sin usuario en canal de voz', () => {
     test('responde error cuando el usuario no está en un canal de voz', async () => {
       const message = makeMessage({ member: { voice: { channel: null } } });

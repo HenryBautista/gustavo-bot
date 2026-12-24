@@ -9,7 +9,7 @@ afterEach(() => {
   jest.clearAllMocks();
 });
 
-const { search, getPlaylists, getPlaylist, buildStreamUrl } = require('../../src/music/sources/navidrome');
+const { search, getPlaylists, getPlaylist, searchAlbums, getAlbum, buildStreamUrl } = require('../../src/music/sources/navidrome');
 
 function makeSubsonicOk(data) {
   return {
@@ -151,6 +151,47 @@ describe('navidrome.getPlaylist', () => {
 
     const result = await getPlaylist('12');
     expect(result.tracks).toHaveLength(0);
+  });
+});
+
+describe('navidrome.searchAlbums', () => {
+  test('requests albums only and maps them', async () => {
+    global.fetch.mockResolvedValueOnce(makeSubsonicOk({
+      searchResult3: { album: [{ id: 'a1', name: 'Animals', artist: 'Pink Floyd', songCount: 5 }] },
+    }));
+    expect(await searchAlbums('animals')).toEqual([{ id: 'a1', name: 'Animals', artist: 'Pink Floyd', songCount: 5 }]);
+    const params = new URL(global.fetch.mock.calls[0][0]).searchParams;
+    expect(params.get('query')).toBe('animals');
+    expect(params.get('songCount')).toBe('0');
+  });
+
+  test('returns empty array when nothing matches', async () => {
+    global.fetch.mockResolvedValueOnce(makeSubsonicOk({ searchResult3: {} }));
+    expect(await searchAlbums('nope')).toEqual([]);
+  });
+});
+
+describe('navidrome.getAlbum', () => {
+  test('returns tracks ordered by disc and track number', async () => {
+    const song = (id, discNumber, track) => ({ id, title: id, artist: 'X', discNumber, track });
+    global.fetch.mockResolvedValueOnce(makeSubsonicOk({
+      album: {
+        id: 'a1', name: 'Doble', artist: 'X',
+        song: [song('d2t1', 2, 1), song('d1t2', 1, 2), song('d1t1', 1, 1)],
+      },
+    }));
+    const album = await getAlbum('a1');
+    expect(album.name).toBe('Doble');
+    expect(album.artist).toBe('X');
+    expect(album.tracks.map((t) => t.navSongId)).toEqual(['d1t1', 'd1t2', 'd2t1']);
+  });
+
+  test('throws on Subsonic error status', async () => {
+    global.fetch.mockResolvedValueOnce({
+      ok: true,
+      json: async () => ({ 'subsonic-response': { status: 'failed', error: { message: 'Album not found' } } }),
+    });
+    await expect(getAlbum('x')).rejects.toThrow('Album not found');
   });
 });
 

@@ -63,6 +63,12 @@ describe('getResolver factory', () => {
     expect(getResolver('nav:pl:Rock Mix')).toBe(navResolver);
   });
 
+  test('returns NavidromeAlbumResolver for nav:al: input (case-insensitive)', () => {
+    const albumResolver = require('../../src/music/playlists/NavidromeAlbumResolver');
+    expect(getResolver('nav:al:Animals')).toBe(albumResolver);
+    expect(getResolver('NAV:AL:Animals')).toBe(albumResolver);
+  });
+
   test('returns null for single track search query', () => {
     expect(getResolver('lo fi hip hop')).toBeNull();
   });

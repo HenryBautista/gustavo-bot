@@ -1,11 +1,6 @@
 const { getManager } = require('../music/GuildMusicManager');
 const { EmbedBuilder } = require('discord.js');
-
-const SOURCE_LABELS = {
-  youtube: '🎬 YouTube',
-  'spotify→youtube': '🟢 Spotify → YouTube',
-  navidrome: '🎵 Navidrome',
-};
+const { sourceLabel } = require('../utils/trackInfo');
 
 module.exports = {
   name: 'nowplaying',
@@ -19,7 +14,7 @@ module.exports = {
     }
 
     const track = manager.currentTrack;
-    const fields = [{ name: 'Fuente', value: SOURCE_LABELS[track.source] ?? track.source, inline: true }];
+    const fields = [{ name: 'Fuente', value: sourceLabel(track.source), inline: true }];
     if (track.quality) fields.push({ name: 'Calidad', value: track.quality, inline: true });
 
     const embed = new EmbedBuilder()
