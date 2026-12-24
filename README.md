@@ -6,6 +6,8 @@ Bot de Discord personal con reproducción de música desde YouTube, Spotify y Na
 
 - **Música** — reproduce desde YouTube (búsqueda o URL), URLs de Spotify, y tu librería privada en Navidrome
 - **Playlists** — encola playlists completas de YouTube o Navidrome, con soporte de shuffle (`--shuffle`)
+- **Álbumes** — encola álbumes enteros de Navidrome, en orden de disco y pista
+- **Ahora suena** — anuncia cada canción al empezar y borra el anuncio anterior para no llenar el chat
 - **Cola** — encola canciones, salta, pausa, reanuda, para y limpia
 - **Saludos** — anuncia por voz con texto personalizado cuando usuarios conocidos entran al canal
 - **Calidad** — streaming de alta calidad vía yt-dlp con descifrado de URLs protegidas de YouTube
@@ -120,6 +122,7 @@ Crea un archivo `.env` en la raíz del proyecto basándote en `.env.example`:
 | `g!play <URL de Spotify>` | `g!p` | Resuelve la canción de Spotify y la reproduce desde YouTube |
 | `g!play nav:<búsqueda>` | `g!p` | Busca y reproduce desde tu librería de Navidrome |
 | `g!play nav:pl:<nombre o ID>` | `g!p` | Encola una playlist de Navidrome por nombre (parcial) o ID numérico |
+| `g!play nav:al:<álbum>` | `g!p` | Encola un álbum completo de Navidrome por nombre, o artista + nombre |
 | `g!play <URL playlist YouTube>` | `g!p` | Encola una playlist completa de YouTube |
 | `g!skip` | `g!s` | Salta la canción actual |
 | `g!stop` | — | Para la reproducción, limpia la cola y desconecta el bot |
@@ -136,7 +139,7 @@ Los comandos aceptan `--flags` al final del input:
 
 | Flag | Aplica a | Comportamiento |
 |---|---|---|
-| `--shuffle` | `g!play` con playlist | Aleatoriza el orden antes de encolar |
+| `--shuffle` | `g!play` con playlist o álbum | Aleatoriza el orden antes de encolar |
 
 ### Ejemplos
 
@@ -147,6 +150,7 @@ g!play https://open.spotify.com/track/4PTG3Z6ehGkBFwjybzWkR8
 g!play nav:miles davis
 g!play nav:pl:Favoritos
 g!play nav:pl:Favoritos --shuffle
+g!play nav:al:pink floyd animals
 g!play https://www.youtube.com/playlist?list=PLabc123 --shuffle
 g!queue
 g!skip
@@ -202,8 +206,10 @@ src/
       index.js               ← getResolver(): detecta y despacha al resolver correcto
       YoutubePlaylistResolver.js   ← descarga metadata de playlist con yt-dlp
       NavidromePlaylistResolver.js ← resuelve playlist por nombre o ID en Navidrome
+      NavidromeAlbumResolver.js    ← busca un álbum en Navidrome y carga sus canciones
   utils/
     parseFlags.js            ← extrae --flags de los args; devuelve { args, flags: Set }
+    trackInfo.js             ← etiquetas de fuente y formato de duración
 tests/
   sources/    playlists/    music/    commands/    utils/
 ```
@@ -216,6 +222,7 @@ g!play <input> [--flags]
   └─ play.js detecta fuente
        ├─ playlist  → getResolver() → resolver.resolve() → tracks[]
        │    ├─ nav:pl:  → NavidromePlaylistResolver
+       │    ├─ nav:al:  → NavidromeAlbumResolver
        │    └─ YT list  → YoutubePlaylistResolver
        │         └─ [--shuffle] → shuffleArray(tracks)
        │              └─ GuildMusicManager.addMany(tracks, voiceChannel)

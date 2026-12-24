@@ -20,8 +20,8 @@ function shuffleArray(arr) {
 module.exports = {
   name: 'play',
   aliases: ['p'],
-  description: 'Reproduce de YouTube, Spotify, o `nav:<búsqueda>` para Navidrome',
-  usage: '<URL o búsqueda> | nav:<búsqueda>',
+  description: 'Reproduce de YouTube, Spotify, `nav:<búsqueda>` o `nav:al:<álbum>` para Navidrome',
+  usage: '<URL o búsqueda> | nav:<búsqueda> | nav:al:<álbum>',
   async execute(message, args) {
     const { args: cleanArgs, flags } = parseFlags(args);
 
@@ -44,14 +44,16 @@ module.exports = {
     try {
       const resolver = getResolver(input);
       if (resolver) {
-        const { name, tracks } = await resolver.resolve(input, { limit: PLAYLIST_LIMIT });
-        let limited = tracks.slice(0, PLAYLIST_LIMIT);
+        const { name, tracks, kind, unlimited } = await resolver.resolve(input, { limit: PLAYLIST_LIMIT });
+        let limited = unlimited ? tracks : tracks.slice(0, PLAYLIST_LIMIT);
         if (flags.has('shuffle')) limited = shuffleArray(limited);
         const wasIdle = await manager.addMany(limited, voiceChannel, message.channel);
         await message.reactions.removeAll().catch(() => {});
-        const limitNote = tracks.length > PLAYLIST_LIMIT ? ` (mostrando ${PLAYLIST_LIMIT} de ${tracks.length})` : '';
+        const limitNote = tracks.length > limited.length ? ` (mostrando ${limited.length} de ${tracks.length})` : '';
         const shuffleNote = flags.has('shuffle') ? ' 🔀' : '';
-        const verb = wasIdle ? '▶️ Reproduciendo playlist' : '✅ Playlist añadida a la cola';
+        const verb = kind === 'album'
+          ? (wasIdle ? '▶️ Reproduciendo álbum' : '✅ Álbum añadido a la cola')
+          : (wasIdle ? '▶️ Reproduciendo playlist' : '✅ Playlist añadida a la cola');
         return message.reply(`${verb}: **${name}** — ${limited.length} canciones${limitNote}${shuffleNote}`);
       }
 
@@ -83,9 +85,8 @@ module.exports = {
       await message.reactions.removeAll().catch(() => {});
       const sourceLabel = { youtube: 'YouTube', 'spotify→youtube': 'Spotify', navidrome: 'Navidrome' }[track.source] ?? track.source;
       const qualityStr = track.quality ? ` • ${track.quality}` : '';
-      if (startedFresh) {
-        message.reply(`▶️ Reproduciendo: **${track.title}** — ${sourceLabel}${qualityStr}`);
-      } else {
+      // When it starts right away, GuildMusicManager's now-playing message is the reply.
+      if (!startedFresh) {
         message.reply(`✅ Añadido a la cola (#${manager.queue.length + 1}): **${track.title}** — ${sourceLabel}${qualityStr}`);
       }
     } catch (err) {

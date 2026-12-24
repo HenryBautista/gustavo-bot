@@ -45,6 +45,7 @@ src/
       navidrome.js          ← Subsonic API: token auth + search + stream URL
   utils/
     parseFlags.js           ← strips --flag tokens from args; returns { args, flags: Set }
+    trackInfo.js            ← source labels + duration formatting
 ```
 
 ### Music flow
@@ -52,6 +53,7 @@ src/
 `g!play <input>` → `commands/play.js` detects source → resolves to a `track` object → `GuildMusicManager.add(track, voiceChannel)` → `_playNext()` builds an `AudioResource` and plays it. On `Idle`, auto-advances queue or disconnects if alone and empty.
 
 **Source detection in `commands/play.js`:**
+- `nav:pl:<name|id>` / `nav:al:<album>` / YouTube playlist URL → resolver in `src/music/playlists/` (playlists capped at `PLAYLIST_LIMIT`; albums return `unlimited: true` and are queued whole)
 - `nav:<query>` → Navidrome search
 - `spotify.com` URL → `spotify.js` resolves title via oEmbed → YouTube search
 - YouTube URL → `youtube.getInfo()`
@@ -60,6 +62,10 @@ src/
 **Track object shape:** `{ title, url?, navSongId?, duration, source, thumbnail? }`
 - YouTube/Spotify tracks use `url` (YouTube URL)
 - Navidrome tracks use `navSongId`; the stream URL is built on demand via `buildStreamUrl(navSongId)` to keep auth tokens fresh
+
+### Now-playing announcements
+
+`GuildMusicManager._announceNowPlaying()` runs right after `player.play()` for every track, sending an embed to `textChannel` and deleting the previous one. Announcements are serialized through `_nowPlayingTask`, and the last one is removed on stop, disconnect, or empty queue. `g!play` therefore sends no reply of its own when a single track starts immediately.
 
 ### Navidrome authentication
 
@@ -83,7 +89,7 @@ Currently supported flags:
 
 | Flag | Command | Behavior |
 |------|---------|----------|
-| `--shuffle` | `g!play` (playlists only) | Randomizes track order before queuing |
+| `--shuffle` | `g!play` (playlists and albums) | Randomizes track order before queuing |
 
 Example: `g!play nav:pl:Favoritos --shuffle`
 
